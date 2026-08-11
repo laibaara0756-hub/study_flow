@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
@@ -76,12 +77,11 @@ class ResultScreen extends StatefulWidget {
 }
 
 class _ResultScreenState extends State<ResultScreen> {
-  // 🔑 Groq API Key
-  static const String _groqApiKey =
-      "";
+  // 🔑 Securely load Groq API Key from .env
+  final String apiKey = dotenv.env['GROQ_API_KEY'] ?? '';
 
-  // 🔑 Unsplash Access Key
-  static const String _unsplashAccessKey = "YOUR_UNSPLASH_ACCESS_KEY";
+  // 🔑 Unsplash Access Key loaded securely (or fallback)
+  final String _unsplashAccessKey = dotenv.env['UNSPLASH_ACCESS_KEY'] ?? '';
 
   bool _isLoading = true;
   String? _errorMessage;
@@ -112,6 +112,9 @@ class _ResultScreenState extends State<ResultScreen> {
   // 🖼️ UNSPLASH BANNER IMAGE FETCH
   // ==========================================
   Future<String> _fetchBannerImage(String keyword) async {
+    if (_unsplashAccessKey.isEmpty || _unsplashAccessKey == "YOUR_UNSPLASH_ACCESS_KEY") {
+      return '';
+    }
     try {
       final uri = Uri.parse(
         'https://api.unsplash.com/search/photos?query=${Uri.encodeComponent(keyword)}&per_page=1&client_id=$_unsplashAccessKey',
@@ -144,6 +147,14 @@ class _ResultScreenState extends State<ResultScreen> {
       return;
     }
 
+    if (apiKey.isEmpty) {
+      setState(() {
+        _isLoading = false;
+        _errorMessage = "Groq API Key is missing. Check your .env file.";
+      });
+      return;
+    }
+
     try {
       String rawExtractedText = "";
       Map<String, dynamic> parsedData;
@@ -155,11 +166,11 @@ class _ResultScreenState extends State<ResultScreen> {
         final visionResponse = await http.post(
           Uri.parse("https://api.groq.com/openai/v1/chat/completions"),
           headers: {
-            "Authorization": "Bearer $_groqApiKey",
+            "Authorization": "Bearer $apiKey",
             "Content-Type": "application/json",
           },
           body: jsonEncode({
-            "model": "qwen/qwen3.6-27b",
+            "model": "qwen/qwen2.5-vl-7b-instruct",
             "response_format": {"type": "json_object"},
             "messages": [
               {
@@ -222,11 +233,11 @@ class _ResultScreenState extends State<ResultScreen> {
         final response = await http.post(
           Uri.parse("https://api.groq.com/openai/v1/chat/completions"),
           headers: {
-            "Authorization": "Bearer $_groqApiKey",
+            "Authorization": "Bearer $apiKey",
             "Content-Type": "application/json",
           },
           body: jsonEncode({
-            "model": "openai/gpt-oss-120b",
+            "model": "llama-3.3-70b-versatile",
             "response_format": {"type": "json_object"},
             "messages": [
               {
@@ -687,13 +698,12 @@ class _ResultScreenState extends State<ResultScreen> {
   }
 
   // ==========================================
-  // 🧩 NOTE CARD WIDGET (UPDATED TO NAVIGATE TO DETAILSCREEN)
+  // 🧩 NOTE CARD WIDGET
   // ==========================================
   Widget _noteCard(String indexStr, LectureModel note) {
     return GestureDetector(
       onTap: () {
         HapticFeedback.lightImpact();
-        // 🚀 Banner Image wali DetailScreen khulegi
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -826,7 +836,6 @@ class _ResultScreenState extends State<ResultScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 🖼️ Banner Image
               if (_activeLectureModel.image.isNotEmpty) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(20),
@@ -862,8 +871,6 @@ class _ResultScreenState extends State<ResultScreen> {
                 ),
                 const SizedBox(height: 20),
               ],
-
-              // Scanned Main Card Container
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(22),
@@ -899,79 +906,19 @@ class _ResultScreenState extends State<ResultScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 25),
-
-              // 🔑 Key Notes Bullet Points
-              if (_activeLectureModel.notes.isNotEmpty) ...[
-                const Text(
-                  "Key Notes",
-                  style: TextStyle(
+              const SizedBox(height: 20),
+              Text(
+                loc.keyNotes,
+                style: const TextStyle(
                     color: Colors.white,
                     fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.cardColor,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.cardBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: _activeLectureModel.notes
-                        .map(
-                          (point) => Padding(
-                        padding: const EdgeInsets.only(bottom: 8.0),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text("• ",
-                                style: TextStyle(
-                                    color: AppColors.cyanAccent,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold)),
-                            Expanded(
-                              child: Text(
-                                point,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13,
-                                    height: 1.4),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                        .toList(),
-                  ),
-                ),
-                const SizedBox(height: 25),
-              ],
-
-              // 📋 Extracted Topics / Subtopic Containers Section
-              Text(
-                loc.extractedNotes,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
+                    fontWeight: FontWeight.bold),
               ),
-              const SizedBox(height: 15),
-
-              // Render Cards mapped to DetailScreen
-              ...List.generate(
-                _extractedNotesList.length,
-                    (index) => _noteCard(
-                  "${index + 1}",
-                  _extractedNotesList[index],
-                ),
-              ),
+              const SizedBox(height: 12),
+              ...List.generate(_extractedNotesList.length, (index) {
+                return _noteCard(
+                    "${index + 1}", _extractedNotesList[index]);
+              }),
             ],
           ),
         ),
